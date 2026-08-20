@@ -1,0 +1,6 @@
+# Настройки Netlify: статический сайт + serverless-функция бота.
+# Функция лежит в netlify/functions/bot.js и доступна по адресу:
+#   https://<ваш-сайт>.netlify.app/.netlify/functions/bot
+[build]
+  publish = "."
+  functions = "netlify/functions"

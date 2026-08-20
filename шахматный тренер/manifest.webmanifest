@@ -1,0 +1,11 @@
+{
+  "name": "Шахматный тренер",
+  "short_name": "Шахматный тренер",
+  "description": "Бесплатный тренажёр шахмат: задачи, уроки и дебюты.",
+  "lang": "ru",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#191918",
+  "theme_color": "#262421",
+  "icons": [{ "src": "assets/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }]
+}
