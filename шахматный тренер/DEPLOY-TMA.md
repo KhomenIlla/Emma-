@@ -129,3 +129,20 @@ GitHub Pages (минимум):
 2. BotFather → /mybots → Bot Settings → Menu Button → URL сайта
 3. Открыть бота → кнопка меню → играть
 ```
+
+## Напоминания о тренировке (бесплатно, без сервера-DB)
+
+Пользователь включает в Профиле → Настройки → «🔔 Напоминание о тренировке» и выбирает час.
+Схема: мини-приложение шлёт Telegram initData на функцию → она проверяет подпись секретом бота
+(подделать нельзя), сохраняет chat_id и час в Netlify Blobs (встроенный key-value, бесплатный).
+Ежечасный cron (UTC) сверяет локальный час каждого подписчика и шлёт одно сообщение в день
+с кнопкой «♞ Тренироваться» (web_app).
+
+Что нужно после деплоя (переменные уже есть: BOT_TOKEN, APP_URL — ничего нового):
+1. Убедиться, что в Netlify включены Scheduled Functions (Settings → Functions; на бесплатном тарифе доступно).
+2. Проверить cron вручную: откройте https://<сайт>.netlify.app/.netlify/functions/reminder-cron —
+   ответ вида «reminder cron: sent 0, skipped 0».
+3. В Telegram-приложении включить напоминание — статус станет «✓ Напомню в Telegram в 19:00».
+
+Файлы: netlify/functions/reminder-subscribe.js (подписка/отписка + валидация initData),
+netlify/functions/reminder-cron.js (планировщик), расписание в netlify.toml.

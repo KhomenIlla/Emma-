@@ -6,16 +6,23 @@
   'use strict';
 
   const GLYPH = { 1: '♟', 2: '♞', 3: '♝', 4: '♜', 5: '♛', 6: '♚' }; // для меню превращения
-  const WHITE_GLYPH = { 1: '♙', 2: '♘', 3: '♗', 4: '♖', 5: '♕', 6: '♔' };
-  const BLACK_GLYPH = { 1: '♟', 2: '♞', 3: '♝', 4: '♜', 5: '♛', 6: '♚' };
   const FILES = 'abcdefgh';
+  const PIECE_LETTER = { 1: 'p', 2: 'n', 3: 'b', 4: 'r', 5: 'q', 6: 'k' };
   function pieceMarkup(type, white) {
-    return white ? WHITE_GLYPH[type] : BLACK_GLYPH[type];
+    const set = (window.Store && Store.get().settings.pieces) || 'classic';
+    if (set !== 'unicode' && typeof Pieces !== 'undefined' && Pieces.svg) {
+      // палитры из наших SVG (classic/ivory/contrast)
+      if (set === 'classic' || set === 'ivory' || set === 'contrast') return Pieces.svg(type, white, set);
+      // кастомный набор: картинка поверх классики (нет файла — виден svg)
+      const file = (white ? 'w' : 'b') + PIECE_LETTER[type] + '.png';
+      return Pieces.svg(type, white) + `<img class="piece-img" src="assets/pieces/${set}/${file}" alt="" loading="eager" onerror="this.remove()">`;
+    }
+    return (white ? {1:'♙',2:'♘',3:'♗',4:'♖',5:'♕',6:'♔'}[type] : {1:'♟',2:'♞',3:'♝',4:'♜',5:'♛',6:'♚'}[type]);
   }
 
-  // ---------- Звуки ----------
+  // ---------- Звуки (веб-синтез «деревянных» ходов, как на chess.com) ----------
   const Sfx = {
-    ctx: null, enabled: true,
+    ctx: null, enabled: true, vol: 1, _noiseBuf: null,
     _ac() {
       if (!this.ctx) {
         try { this.ctx = new (window.AudioContext || window.webkitAudioContext)(); }
@@ -26,6 +33,7 @@
     },
     tone(freq, dur, type, gain, when) {
       const ac = this._ac(); if (!ac || !this.enabled) return;
+      gain = gain * this.vol;
       const o = ac.createOscillator(), g = ac.createGain();
       o.type = type || 'sine'; o.frequency.value = freq;
       g.gain.setValueAtTime(gain || 0.08, ac.currentTime + (when || 0));
@@ -33,14 +41,53 @@
       o.connect(g); g.connect(ac.destination);
       o.start(ac.currentTime + (when || 0)); o.stop(ac.currentTime + (when || 0) + dur + 0.02);
     },
-    // Короткие, различимые звуки: обычный ход и взятие. Без внешних аудиофайлов.
-    move() { this.tone(620, 0.035, 'triangle', 0.14); this.tone(390, 0.055, 'sine', 0.09, 0.018); },
-    capture() { this.tone(230, 0.07, 'square', 0.10); this.tone(130, 0.11, 'triangle', 0.10, 0.026); },
+    noise() {
+      if (this._noiseBuf) return this._noiseBuf;
+      const ac = this._ac(); if (!ac) return null;
+      const buf = ac.createBuffer(1, Math.floor(ac.sampleRate * 0.15), ac.sampleRate);
+      const d = buf.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+      this._noiseBuf = buf;
+      return buf;
+    },
+    // Короткий глухой «тук» по дереву: низкий тон с падением высоты + шумовой щелчок
+    knock(freq, endFreq, dur, noiseFreq, gain, when) {
+      const ac = this._ac(); if (!ac || !this.enabled) return;
+      gain = gain * this.vol;
+      const t = ac.currentTime + (when || 0);
+      const o = ac.createOscillator(), og = ac.createGain();
+      o.type = 'sine';
+      o.frequency.setValueAtTime(freq, t);
+      o.frequency.exponentialRampToValueAtTime(endFreq, t + dur);
+      og.gain.setValueAtTime(gain * 0.7, t);
+      og.gain.exponentialRampToValueAtTime(0.001, t + dur);
+      o.connect(og); og.connect(ac.destination);
+      o.start(t); o.stop(t + dur + 0.02);
+      const n = ac.createBufferSource(); n.buffer = this.noise();
+      if (!n.buffer) return;
+      const f = ac.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = noiseFreq; f.Q.value = 0.7;
+      const ng = ac.createGain();
+      ng.gain.setValueAtTime(gain * 0.4, t);
+      ng.gain.exponentialRampToValueAtTime(0.001, t + dur * 0.8);
+      n.connect(f); f.connect(ng); ng.connect(ac.destination);
+      n.start(t); n.stop(t + dur);
+    },
+    move() { this.knock(210, 130, 0.085, 1000, 0.5); },
+    capture() { this.knock(150, 80, 0.11, 550, 0.75); this.knock(115, 70, 0.1, 420, 0.45, 0.05); },
+    check() { this.knock(330, 240, 0.08, 1400, 0.4); this.knock(330, 240, 0.08, 1400, 0.3, 0.13); },
+    gameStart() { this.knock(200, 320, 0.1, 900, 0.4); this.knock(280, 430, 0.12, 1100, 0.45, 0.12); },
+    // Тихий «клик» интерфейса — на каждую кнопку
+    tap() { this.knock(480, 310, 0.045, 1800, 0.2); },
     success() { this.tone(523, 0.12, 'sine', 0.1); this.tone(784, 0.18, 'sine', 0.1, 0.11); },
+    // Отсчёт последних 10 секунд — синтез: тики каждую секунду и двойной сигнал на исходе
+    tenSeconds() {
+      for (let i = 0; i < 9; i++) this.tone(1150, 0.03, 'square', 0.2 * this.vol, i);
+      this.tone(1500, 0.1, 'square', 0.28 * this.vol, 9);
+      this.tone(1500, 0.1, 'square', 0.28 * this.vol, 9.16);
+    },
     // «Дзинь!» — яркий колокольчик на верный ход (геймифицированный фидбек)
     ding() { this.tone(988, 0.09, 'sine', 0.11); this.tone(1319, 0.16, 'sine', 0.10, 0.07); this.tone(1976, 0.10, 'triangle', 0.035, 0.07); },
     error() { this.tone(160, 0.2, 'sawtooth', 0.06); },
-    check() { this.tone(660, 0.08, 'sine', 0.09); this.tone(550, 0.08, 'sine', 0.09, 0.09); },
   };
 
   class BoardView {
@@ -92,6 +139,12 @@
       this.animationLayer = document.createElement('div');
       this.animationLayer.className = 'board-animation-layer';
       this.el.appendChild(this.animationLayer);
+      // Слой стрелок (угрозы/подсказки): сетка 8×8 в координатах viewBox
+      this.arrowsEl = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      this.arrowsEl.setAttribute('class', 'board-arrows');
+      this.arrowsEl.setAttribute('viewBox', '0 0 8 8');
+      this.arrowsEl.setAttribute('preserveAspectRatio', 'none');
+      this.el.appendChild(this.arrowsEl);
     }
 
     _bindPointer(div, sq) {
@@ -186,6 +239,7 @@
       if (this.opts.orientation === o) return;
       this.opts.orientation = o;
       this.selected = -1;
+      this.clearArrows();
       this._rebuildSquares();
       this.refresh();
     }
@@ -325,7 +379,7 @@
         const m = moves.find(x => x.promo && Engine.TYPE_OF[x.promo] === type);
         if (!m) continue;
         const b = document.createElement('button');
-        b.innerHTML = `<span class="piece ${white ? 'piece-w' : 'piece-b'}">${GLYPH[type]}</span>`;
+        b.innerHTML = `<span class="piece">${pieceMarkup(type, white)}</span>`;
         b.addEventListener('click', (ev) => {
           ev.stopPropagation();
           this.promoEl.style.display = 'none';
@@ -347,6 +401,26 @@
     // Публичные подсветки для страниц
     addHighlight(sq, cls) { this.custom.push({ sq, cls }); this.refresh(); }
     clearHighlights() { this.custom = []; this.refresh(); }
+
+    // Стрелки: 'red' — угроза соперника, 'gold' — подсказка тренера
+    _arrowCenter(sq) {
+      const f = Engine.FILE[sq], r = Engine.RANK[sq];
+      const x = this.opts.orientation === 'w' ? f : 7 - f;
+      const y = this.opts.orientation === 'w' ? 7 - r : r;
+      return { x: x + 0.5, y: y + 0.5 };
+    }
+    drawArrow(fromSq, toSq, color) {
+      const a = this._arrowCenter(fromSq), b = this._arrowCenter(toSq);
+      const dx = b.x - a.x, dy = b.y - a.y;
+      const L = Math.hypot(dx, dy) || 1, ux = dx / L, uy = dy / L;
+      const x1 = a.x + ux * 0.28, y1 = a.y + uy * 0.28;
+      const x2 = b.x - ux * 0.42, y2 = b.y - uy * 0.42;
+      const lw = b.x - ux * 0.6 - uy * 0.22, ly2 = b.y - uy * 0.6 + ux * 0.22;
+      const rw = b.x - ux * 0.6 + uy * 0.22, ry = b.y - uy * 0.6 - ux * 0.22;
+      this.arrowsEl.insertAdjacentHTML('beforeend',
+        `<g class="arrow-${color || 'red'}"><line x1="${x1.toFixed(2)}" y1="${y1.toFixed(2)}" x2="${x2.toFixed(2)}" y2="${y2.toFixed(2)}"/><path d="M${lw.toFixed(2)} ${ly2.toFixed(2)} L${b.x.toFixed(2)} ${b.y.toFixed(2)} L${rw.toFixed(2)} ${ry.toFixed(2)} Z"/></g>`);
+    }
+    clearArrows() { if (this.arrowsEl) this.arrowsEl.innerHTML = ''; }
     flashSquare(sq, cls) {
       const div = this.squares[sq];
       if (!div) return;

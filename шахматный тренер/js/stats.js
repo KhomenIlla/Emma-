@@ -7,6 +7,7 @@ window.StatsPage = (function () {
 
   function page(el) {
     const s = Store.get();
+    if (!s.settings) s.settings = { sfx: true, sfxVol: 80, musicVol: 60, board: 'green', pieces: 'classic' };
     const st = s.puzzleStats;
     const total = st.solved + st.failed;
     const acc = total ? Math.round(st.solved / total * 100) : 0;
@@ -59,10 +60,13 @@ window.StatsPage = (function () {
 
       <div class="card">
         <h3>Партии с ботами</h3>
+        <div class="stat-row"><span>Игровой рейтинг (только из партий)</span><b style="color:var(--gold)">${s.gameRating}</b></div>
         <div class="stat-row"><span>Победы / Ничьи / Поражения</span><b>${s.bots.wins} / ${s.bots.draws} / ${s.bots.losses}</b></div>
-        ${Object.entries(s.bots.byLevel).map(([lvl, r]) => `
-          <div class="stat-row"><span>Уровень ${lvl} (${(ChessAI.LEVELS[lvl] || {}).name || ''})</span>
-          <b style="color:var(--green)">${r.w}</b><b class="muted">${r.d}</b><b style="color:var(--red)">${r.l}</b></div>`).join('') || '<div class="muted">Сыграйте первую партию!</div>'}
+        ${Object.entries(s.bots.byBot || {}).map(([id, r]) => {
+          const names = { emma: 'Эмма', ilya: 'Илья', artur: 'Артур', maksim: 'Максим', ekaterina: 'Екатерина', yulya: 'Юля' };
+          return `<div class="stat-row"><span>${names[id] || id}</span>
+          <b style="color:var(--green)">${r.w}</b><b class="muted">${r.d}</b><b style="color:var(--red)">${r.l}</b></div>`;
+        }).join('') || '<div class="muted">Сыграйте первую партию!</div>'}
         <div class="stat-row"><span>Лучшая серия задач</span><b>🔥 ${st.bestStreak}</b></div>
         <div class="stat-row"><span>Уроки пройдены</span><b>${lessonsDone} из ${lessonsTotal}</b></div>
       </div>
@@ -80,12 +84,131 @@ window.StatsPage = (function () {
         <h3>Данные</h3>
         <div class="muted" style="font-size:0.82rem;margin-bottom:8px">Прогресс хранится локально${TG.available ? ' и в Telegram Cloud' : ''}. Видно задач: ${s.seenPuzzles.length}.</div>
         <button class="btn btn-red btn-sm" id="btn-reset">Сбросить весь прогресс</button>
+      </div>
+
+      ${window.Achievements ? `<div class="card">${Achievements.sectionHtml()}</div>` : ''}
+
+      <div class="card">
+        <h3>🗂 Последние партии</h3>
+        ${(s.gameHistory || []).slice().reverse().map((g, ri) => {
+          const idx = s.gameHistory.length - 1 - ri;
+          const res = g.result === 'w' ? '<b style="color:var(--green)">Победа</b>' : g.result === 'l' ? '<b style="color:var(--red)">Поражение</b>' : g.result === 'd' ? '<b class="muted">Ничья</b>' : '<b class="muted">—</b>';
+          const date = new Date(g.ts).toLocaleDateString('ru', { day: 'numeric', month: 'short' });
+          return `<div class="hist-row" data-i="${idx}">
+            <span class="hist-ico">${g.kind === 'online' ? '⚡' : '🤖'}</span>
+            <span class="hist-opp">${g.opp}${g.tc ? ' · ' + g.tc : ''}<small>${date} · ${g.plies} п/х${g.acc != null ? ' · точность ' + g.acc + '%' : ''}</small></span>
+            <span class="hist-res">${res}</span>
+            <button class="btn btn-sm" data-review="${idx}">🔍</button>
+          </div>`;
+        }).join('') || '<div class="muted" style="font-size:.84rem">Сыграйте первую партию — она появится здесь.</div>'}
+      </div>
+
+      <div class="card">
+        <h3>⚙️ Настройки</h3>
+        <div class="set-row"><label>Звуковые эффекты</label><button class="btn btn-sm ${s.settings.sfx !== false ? 'btn-green' : ''}" id="set-sfx">${s.settings.sfx !== false ? 'Вкл' : 'Выкл'}</button></div>
+        <div class="set-row"><label>Громкость эффектов</label><input type="range" min="0" max="100" value="${s.settings.sfxVol == null ? 80 : s.settings.sfxVol}" id="set-sfxvol"></div>
+        <div class="set-row"><label>Громкость музыки</label><input type="range" min="0" max="100" value="${s.settings.musicVol == null ? 60 : s.settings.musicVol}" id="set-musicvol"></div>
+        <div class="set-row"><label>Тема доски</label>
+          <div class="chips" id="set-board">
+            <button class="chip ${(s.settings.board || 'green') === 'green' ? 'sel' : ''}" data-b="green">Зелёная</button>
+            <button class="chip ${s.settings.board === 'blue' ? 'sel' : ''}" data-b="blue">Синяя</button>
+            <button class="chip ${s.settings.board === 'brown' ? 'sel' : ''}" data-b="brown">Кофе</button>
+            <button class="chip ${s.settings.board === 'wood' ? 'sel' : ''}" data-b="wood">Дерево</button>
+            <button class="chip ${s.settings.board === 'seaboard' ? 'sel' : ''}" data-b="seaboard">Море</button>
+            <button class="chip ${s.settings.board === 'marble' ? 'sel' : ''}" data-b="marble">Мрамор</button>
+          </div>
+        </div>
+        ${window.Reminders ? Reminders.rowHtml() : ''}
+        <div class="set-row"><label>Фигуры</label>
+          <div class="chips" id="set-pieces">
+            <button class="chip ${(s.settings.pieces || 'classic') === 'classic' ? 'sel' : ''}" data-p="classic">Классика</button>
+            <button class="chip ${s.settings.pieces === 'ivory' ? 'sel' : ''}" data-p="ivory">Слоновая кость</button>
+            <button class="chip ${s.settings.pieces === 'contrast' ? 'sel' : ''}" data-p="contrast">Контраст</button>
+            <button class="chip ${s.settings.pieces === 'unicode' ? 'sel' : ''}" data-p="unicode">Юникод</button>
+            <button class="chip ${s.settings.pieces === 'custom' ? 'sel' : ''}" data-p="custom">Кастом</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>🔑 Перенос прогресса</h3>
+        <div class="muted" style="font-size:.8rem;line-height:1.5">Переходите на новое устройство или переустановили приложение? Сохраните код-фразу и введите её где нужно — рейтинги, статистика, уроки и планы вернутся на место.</div>
+        <div class="btn-row">
+          <button class="btn btn-sm" id="btn-export-code">Показать мой код</button>
+          <button class="btn btn-sm btn-outline" id="btn-import-code">Ввести код</button>
+        </div>
+        <div id="backup-area" style="margin-top:10px"></div>
       </div>`;
 
     drawChart(el.querySelector('#rating-chart'), s.ratingHistory);
 
     const nl = el.querySelector('#next-lesson-card');
     if (nl) nl.addEventListener('click', () => { location.hash = '#/learn'; });
+    if (window.Reminders) Reminders.wire();
+    // Настройки
+    const applyLive = () => App.applySettings ? App.applySettings() : null;
+    el.querySelector('#set-sfx').addEventListener('click', (ev) => {
+      Store.setSettings({ sfx: Store.get().settings.sfx === false });
+      ev.target.className = 'btn btn-sm ' + (Store.get().settings.sfx ? 'btn-green' : '');
+      ev.target.textContent = Store.get().settings.sfx ? 'Вкл' : 'Выкл';
+      applyLive(); Sfx.tap(); TG.tap();
+    });
+    el.querySelector('#set-sfxvol').addEventListener('change', (ev) => { Store.setSettings({ sfxVol: +ev.target.value }); applyLive(); Sfx.tap(); });
+    el.querySelector('#set-musicvol').addEventListener('change', (ev) => { Store.setSettings({ musicVol: +ev.target.value }); applyLive(); });
+    el.querySelector('#set-board').addEventListener('click', (ev) => {
+      const b = ev.target.closest('button'); if (!b) return;
+      Store.setSettings({ board: b.dataset.b });
+      el.querySelectorAll('#set-board .chip').forEach(x => x.classList.toggle('sel', x === b));
+      applyLive(); TG.tap();
+    });
+    el.querySelector('#set-pieces').addEventListener('click', (ev) => {
+      const b = ev.target.closest('button'); if (!b) return;
+      Store.setSettings({ pieces: b.dataset.p });
+      el.querySelectorAll('#set-pieces .chip').forEach(x => x.classList.toggle('sel', x === b));
+      applyLive(); TG.tap();
+    });
+
+    el.querySelectorAll('[data-review]').forEach(btn => btn.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      const g = Store.get().gameHistory[+btn.dataset.review];
+      if (!g) return;
+      window.__lastGame = { startFen: g.startFen, uciMoves: g.uciMoves, userWhite: g.userWhite,
+        meta: { title: g.opp + ' · ' + (g.result === 'w' ? 'победа' : g.result === 'l' ? 'поражение' : 'ничья'), historyIdx: +btn.dataset.review, coachId: g.coachId } };
+      location.hash = '#/review';
+    }));
+
+    const backupArea = el.querySelector('#backup-area');
+    el.querySelector('#btn-export-code').addEventListener('click', () => {
+      const code = Store.exportCode();
+      backupArea.innerHTML = '<div class="muted" style="font-size:.74rem;margin-bottom:6px">Скопируйте и сохраните код (он восстанавливает прогресс один раз на любом устройстве):</div><textarea class="pgn-input" id="code-out" readonly style="min-height:120px;font-size:.78rem;letter-spacing:1px">' + code + '</textarea><div class="btn-row"><button class="btn btn-sm btn-green" id="code-copy">📋 Скопировать</button></div>';
+      backupArea.querySelector('#code-copy').addEventListener('click', () => {
+        const ta = backupArea.querySelector('#code-out');
+        ta.select();
+        try { document.execCommand('copy'); } catch (e) {}
+        if (navigator.clipboard) navigator.clipboard.writeText(code).catch(() => {});
+        TG.success();
+        backupArea.querySelector('#code-copy').textContent = '✓ Скопировано';
+      });
+      TG.tap();
+    });
+    el.querySelector('#btn-import-code').addEventListener('click', () => {
+      backupArea.innerHTML = '<textarea class="pgn-input" id="code-in" placeholder="Вставьте код-фразу" style="min-height:120px;font-size:.78rem;letter-spacing:1px"></textarea><div class="btn-row"><button class="btn btn-sm btn-green" id="code-apply">Восстановить прогресс</button></div>';
+      backupArea.querySelector('#code-apply').addEventListener('click', () => {
+        try {
+          Store.importCode(backupArea.querySelector('#code-in').value);
+          TG.success(); Sfx.success();
+          backupArea.innerHTML = '<div class="msg ok">Прогресс восстановлен! Рейтинги и статистика на месте.</div>';
+          App.updateTopbar();
+          setTimeout(() => StatsPage.page(document.getElementById('page')), 1200);
+        } catch (e) {
+          Sfx.error(); TG.error();
+          backupArea.innerHTML = '<div class="msg err">' + e.message + '. Проверьте код и попробуйте ещё раз.</div><div class="btn-row"><button class="btn btn-sm" id="btn-import-code2">Ввести код</button></div>';
+          backupArea.querySelector('#btn-import-code2').addEventListener('click', () => el.querySelector('#btn-import-code').click());
+        }
+      });
+      TG.tap();
+    });
+
     el.querySelector('#btn-reset').addEventListener('click', () => {
       const root = document.getElementById('modal-root');
       root.innerHTML = `

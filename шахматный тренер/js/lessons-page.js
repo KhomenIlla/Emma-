@@ -194,7 +194,7 @@ window.LessonsPage = (function () {
   function advance() {
     destroyTimers();
     if (stepIdx >= lesson.steps.length - 1) {
-      Store.completeLesson(lesson.id);
+      Store.completeLesson(lesson.id); if (window.Achievements) Achievements.evaluate();
       const reviewId = (location.hash.match(/[?&]review=([^&]+)/) || [])[1];
       if (reviewId === lesson.id) Store.completeReview(reviewId);
       Sfx.success(); TG.success();

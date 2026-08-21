@@ -330,9 +330,24 @@
       return true;
     }
 
+    // Нулевой ход для отсечения в поиске (только внутри ИИ-клона, не для UI)
+    makeNullMove() {
+      this.undoStack.push({ m: null, castling: this.castling, ep: this.ep,
+        halfmove: this.halfmove, fullmove: this.fullmove, keyPushed: false });
+      this.whiteToMove = !this.whiteToMove;
+      this.ep = -1;
+      this.halfmove++;
+    }
+
     undoMove() {
       const u = this.undoStack.pop();
       if (!u) return null;
+      if (u.m === null) {
+        this.castling = u.castling; this.ep = u.ep;
+        this.halfmove = u.halfmove; this.fullmove = u.fullmove;
+        this.whiteToMove = !this.whiteToMove;
+        return u;
+      }
       const m = u.m, b = this.board;
       this.castling = u.castling; this.ep = u.ep;
       this.halfmove = u.halfmove; this.fullmove = u.fullmove;
@@ -429,9 +444,10 @@
         if (t === 1) {
           if (m.captured || m.flags === F_EP) san += 'abcdefgh'[FILE[m.from]] + 'x';
           san += sqName(m.to);
-          if (m.promo) san += '=' + PIECE_CHARS[m.promo];
+          if (m.promo) san += '=' + ' PNBRQK'[TYPE_OF[m.promo]];
         } else {
-          san += PIECE_CHARS[m.piece];
+          // SAN-стандарт: буква фигуры прописная для обоих цветов
+          san += ' PNBRQK'[t];
           // Уточнение при неоднозначности
           const rivals = [];
           for (const other of this.legalMoves()) {

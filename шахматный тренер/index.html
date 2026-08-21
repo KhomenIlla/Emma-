@@ -9,10 +9,11 @@
   <title>Шахматный тренер</title>
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="css/style.css?v=11">
+  <link rel="stylesheet" href="css/style.css?v=22">
   <script src="https://telegram.org/js/telegram-web-app.js" async></script>
 </head>
 <body>
+  <div id="splash"><span class="splash-knight">♞</span><span class="splash-title">Шахматный тренер</span></div>
   <div id="app">
     <header class="topbar">
       <div class="topbar-inner">
@@ -22,33 +23,45 @@
     </header>
     <main id="page"></main>
     <nav class="tabbar" id="tabbar">
-      <a href="#/" class="tab" data-tab="home"><span class="tab-ico">🏠</span><span>Главная</span></a>
-      <a href="#/puzzles" class="tab" data-tab="puzzles"><span class="tab-ico">🧩</span><span>Задачи</span></a>
-      <a href="#/learn" class="tab" data-tab="learn"><span class="tab-ico">🎓</span><span>Уроки</span></a>
-      <a href="#/coach" class="tab" data-tab="coach"><span class="tab-ico">🧑‍🏫</span><span>Тренер</span></a>
-      <a href="#/play" class="tab" data-tab="play"><span class="tab-ico">♟️</span><span>Игра</span></a>
-      <a href="#/profile" class="tab" data-tab="profile"><span class="tab-ico">📈</span><span>Профиль</span></a>
+      <a href="#/" class="tab" data-tab="home"><span class="tab-ico" data-ico="home"></span><span>Главная</span></a>
+      <a href="#/puzzles" class="tab" data-tab="puzzles"><span class="tab-ico" data-ico="puzzles"></span><span>Задачи</span></a>
+      <a href="#/learn" class="tab" data-tab="learn"><span class="tab-ico" data-ico="learn"></span><span>Уроки</span></a>
+      <a href="#/coach" class="tab" data-tab="coach"><span class="tab-ico" data-ico="coach"></span><span>Тренер</span></a>
+      <a href="#/play" class="tab" data-tab="play"><span class="tab-ico" data-ico="play"></span><span>Игра</span></a>
+      <a href="#/profile" class="tab" data-tab="profile"><span class="tab-ico" data-ico="profile"></span><span>Профиль</span></a>
     </nav>
   </div>
   <div id="modal-root"></div>
   <script src="js/engine.js"></script>
-  <script src="js/ai.js?v=2"></script>
+  <script src="js/ai.js?v=6"></script>
   <script src="js/rating.js"></script>
-  <script src="js/puzzle-db.js?v=3"></script>
+  <script src="js/puzzle-db.js?v=6"></script>
   <script src="js/data/lessons.js"></script>
   <script src="js/tg.js?v=3"></script>
-  <script src="js/store.js?v=6"></script>
-  <script src="js/coach.js?v=7"></script>
-  <script src="js/plan.js?v=3"></script>
-  <script src="js/repertoire.js?v=6"></script>
-  <script src="js/today.js?v=2"></script>
+  <script src="js/store.js?v=13"></script>
+  <script src="js/reminders.js?v=1"></script>
+  <script src="js/achievements.js?v=3"></script>
+  <script src="js/coach.js?v=11"></script>
+  <script src="js/drill.js?v=1"></script>
+  <script src="js/plan.js?v=4"></script>
+  <script src="js/repertoire.js?v=10"></script>
+  <script src="js/today.js?v=3"></script>
   <script src="js/pgn.js?v=4"></script>
-  <script src="js/board.js?v=8"></script>
-  <script src="js/trainer.js?v=11"></script>
-  <script src="js/lessons-page.js?v=4"></script>
-  <script src="js/play.js?v=8"></script>
-  <script src="js/stats.js"></script>
-  <script src="js/app.js?v=4"></script>
+  <script src="js/clock.js?v=2"></script>
+  <script src="js/online.js?v=6"></script>
+  <script src="js/openings.js?v=4"></script>
+  <script src="js/pieces.js?v=2"></script>
+  <script src="js/icons.js?v=2"></script>
+  <script src="js/confetti.js?v=1"></script>
+  <script src="js/music.js?v=3"></script>
+  <script src="js/board.js?v=14"></script>
+  <script src="js/trainer.js?v=17"></script>
+  <script src="js/lessons-page.js?v=6"></script>
+  <script src="js/play.js?v=19"></script>
+  <script src="js/review.js?v=2"></script>
+  <script src="js/tournament.js?v=2"></script>
+  <script src="js/stats.js?v=10"></script>
+  <script src="js/app.js?v=23"></script>
   <script>
     if ('serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => {}));
   </script>

@@ -17,10 +17,10 @@ THEME_MAP = dict(THEME_PRIORITY)
 
 # Целевое число задач на (тему, рейтинг-корзину)
 CAPS = {
-    'mate1': 14, 'mate2': 18, 'mate3': 12, 'doublecheck': 6,
-    'fork': 14, 'pin': 12, 'skewer': 10, 'discovered': 10,
-    'hanging': 12, 'trapped': 6, 'deflection': 8, 'attraction': 8,
-    'sacrifice': 8, 'overload': 6, 'interference': 6, 'quiet': 6,
+    'mate1': 64, 'mate2': 72, 'mate3': 56, 'doublecheck': 28,
+    'fork': 64, 'pin': 56, 'skewer': 48, 'discovered': 48,
+    'hanging': 56, 'trapped': 28, 'deflection': 40, 'attraction': 40,
+    'sacrifice': 40, 'overload': 28, 'interference': 28, 'quiet': 28,
 }
 BUCKETS = [(500, 800), (800, 1100), (1100, 1400), (1400, 1700), (1700, 2000), (2000, 2400)]
 
@@ -45,7 +45,7 @@ def main():
         assert header[:4] == ['PuzzleId', 'FEN', 'Moves', 'Rating'], header
         for row in rdr:
             scanned += 1
-            if scanned > 600000:
+            if scanned > 5000000:
                 break
             try:
                 fen, moves, rating, rd, popularity, nbplays = row[1], row[2], int(row[3]), int(row[4]), int(row[5]), int(row[6])

@@ -1,7 +1,8 @@
 /* Offline-first задачи: ленивые JSON-чанки + IndexedDB с индексами rating/theme. */
 window.PuzzleDB = (function () {
   'use strict';
-  const DB = 'chessTrainerPuzzles', VERSION = 3, STORE = 'puzzles', CHUNKS = 'chunks';
+  const DB = 'chessTrainerPuzzles', VERSION = 4, STORE = 'puzzles', CHUNKS = 'chunks';
+  const DATA_VERSION = 3; // версия данных: меняем вместе с базой задач — кэш и IndexedDB обновляются
   let db = null, manifest = null, initPromise = null;
   const memory = [], loaded = new Set();
 
@@ -15,7 +16,8 @@ window.PuzzleDB = (function () {
         const database = r.result;
         // Версия 1 хранила весь массив с другими id. Сбрасываем только кэш задач,
         // чтобы не получить дубликаты и сразу перейти на ленивую схему.
-        if (event.oldVersion < 3 && database.objectStoreNames.contains(STORE)) database.deleteObjectStore(STORE);
+        if (event.oldVersion < 4 && database.objectStoreNames.contains(STORE)) database.deleteObjectStore(STORE);
+        if (event.oldVersion < 4 && database.objectStoreNames.contains(CHUNKS)) database.deleteObjectStore(CHUNKS);
         if (event.oldVersion < 3 && database.objectStoreNames.contains(CHUNKS)) database.deleteObjectStore(CHUNKS);
         const puzzles = database.createObjectStore(STORE, { keyPath: 'id' });
         puzzles.createIndex('rating', 'r');
@@ -30,19 +32,19 @@ window.PuzzleDB = (function () {
 
   async function getManifest() {
     if (manifest) return manifest;
-    const response = await fetch('js/data/puzzles/manifest.json');
+    const response = await fetch('js/data/puzzles/manifest.json?v=' + DATA_VERSION);
     if (!response.ok) throw new Error('Не удалось загрузить каталог задач');
     manifest = await response.json();
     return manifest;
   }
   async function isChunkStored(database, id) {
     if (!database) return loaded.has(id);
-    return !!await request(database.transaction(CHUNKS).objectStore(CHUNKS).get(id));
+    return !!await request(database.transaction(CHUNKS).objectStore(CHUNKS).get(id + ':v' + DATA_VERSION));
   }
   async function loadChunk(chunk) {
     const database = await open();
     if (await isChunkStored(database, chunk.id)) { loaded.add(chunk.id); return; }
-    const response = await fetch(chunk.file);
+    const response = await fetch(chunk.file + '?v=' + DATA_VERSION);
     if (!response.ok) throw new Error(`Не удалось загрузить задачи ${chunk.min}–${chunk.max}`);
     const rows = await response.json();
     if (!database) { memory.push(...rows); loaded.add(chunk.id); return; }
@@ -50,7 +52,7 @@ window.PuzzleDB = (function () {
       const tx = database.transaction([STORE, CHUNKS], 'readwrite');
       const store = tx.objectStore(STORE);
       rows.forEach(row => store.put(row));
-      tx.objectStore(CHUNKS).put({ id: chunk.id, loadedAt: Date.now() });
+      tx.objectStore(CHUNKS).put({ id: chunk.id + ':v' + DATA_VERSION, loadedAt: Date.now() });
       tx.oncomplete = resolve; tx.onerror = () => reject(tx.error);
     });
     loaded.add(chunk.id);

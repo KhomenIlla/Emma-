@@ -26,10 +26,17 @@ window.Plan = (function () {
         <div class="diagnostic-q"><b>Зачем вы пришли?</b><div class="chips">${Object.entries(GOALS).map(([id, v]) => `<button class="chip ${goal === id ? 'sel' : ''}" data-goal="${id}">${v.icon} ${v.label}</button>`).join('')}</div></div>
         <div class="diagnostic-q"><b>Какой у вас опыт?</b><div class="chips">${Object.entries(LEVELS).map(([id, title]) => `<button class="chip ${level === id ? 'sel' : ''}" data-level="${id}">${title}</button>`).join('')}</div></div>
         <div class="diagnostic-q"><b>Сколько времени удобно заниматься?</b><div class="chips">${[5, 10, 15].map(n => `<button class="chip ${minutes === n ? 'sel' : ''}" data-minutes="${n}">${n} минут</button>`).join('')}</div></div>
-        <button class="btn btn-green btn-block" id="plan-create">Создать мой план →</button></div></div>`;
+        <button class="btn btn-green btn-block" id="plan-create">Создать мой план →</button>
+        <button class="btn btn-outline btn-block" id="plan-skip" style="margin-top:8px">Пропустить обучение</button></div></div>`;
       root.querySelectorAll('[data-goal]').forEach(x => x.addEventListener('click', () => { goal = x.dataset.goal; draw(); }));
       root.querySelectorAll('[data-level]').forEach(x => x.addEventListener('click', () => { level = x.dataset.level; draw(); }));
       root.querySelectorAll('[data-minutes]').forEach(x => x.addEventListener('click', () => { minutes = Number(x.dataset.minutes); draw(); }));
+      root.querySelector('#plan-skip').addEventListener('click', () => {
+        // Пропуск: без плана занятий, всё остальное приложение доступно сразу
+        Store.setLearningPlan({ onboarded: true, week: [], completed: {} });
+        TG.tap();
+        root.innerHTML = '';
+      });
       root.querySelector('#plan-create').addEventListener('click', () => {
         Store.setLearningPlan({ onboarded: true, goal, level, minutes, week: buildWeek(goal, minutes), completed: {} });
         TG.success();
@@ -42,6 +49,12 @@ window.Plan = (function () {
 
   function renderHome(el) {
     const p = Store.get().learningPlan;
+    // План пропущен через «Пропустить обучение» — даём вернуть его одной кнопкой
+    if (p.onboarded && (!p.week || !p.week.length)) {
+      el.innerHTML = `<div class="learning-plan card"><div class="plan-heading"><div><span class="badge">Маршрут не создан</span><h3>Собрать план занятий?</h3></div></div><div class="muted" style="font-size:.84rem">Три вопроса — и тренер подготовит недельный маршрут под вашу цель.</div><div class="btn-row"><button class="btn btn-green" id="plan-build">Собрать маршрут →</button></div></div>`;
+      el.querySelector('#plan-build').addEventListener('click', () => { TG.tap(); Store.setLearningPlan({ onboarded: false }); showOnboarding(); });
+      return;
+    }
     if (!p.onboarded || !p.week.length) return;
     const current = p.week.find(x => !p.completed[x.id]) || p.week[p.week.length - 1];
     const done = Object.keys(p.completed).length;

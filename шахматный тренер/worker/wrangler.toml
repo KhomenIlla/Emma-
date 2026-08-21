@@ -1,0 +1,11 @@
+name = "chess-trainer-retention"
+main = "src/index.js"
+compatibility_date = "2026-08-20"
+
+# 17:00 UTC = удобный вечерний слот для большинства русскоязычных пользователей.
+[triggers]
+crons = ["0 17 * * *"]
+
+[[kv_namespaces]]
+binding = "SUBSCRIBERS"
+id = "REPLACE_AFTER_CREATING_KV_NAMESPACE"

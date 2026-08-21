@@ -50,7 +50,19 @@ window.RepertoirePage = (function () {
       key: '1…d5 2.c4 e6 3.Nc3 Nf6 4.Bg5 Be7 5.e3 O-O 6.Nf3 h6 7.Bh4 b6',
       expect: ['d7d5','e7e6','g8f6','f8e7','e8g8','h7h6','b7b6'],
       reply: ['c2c4','b1c3','c1g5','e2e3','g1f3','g5h4'],
-      tips: ['Прочный центр.', 'Освобождаем слона f8 и поддерживаем d5.', 'Развитие и контроль e4.', 'Снимаем связку и готовим рокировку.', 'Король в безопасности.', 'Спрашиваем у слона «куда?» — потом g5 отгонит его.', 'План Тартаковера: слон на b7 и контригра по диагонали.'] }
+      tips: ['Прочный центр.', 'Освобождаем слона f8 и поддерживаем d5.', 'Развитие и контроль e4.', 'Снимаем связку и готовим рокировку.', 'Король в безопасности.', 'Спрашиваем у слона «куда?» — потом g5 отгонит его.', 'План Тартаковера: слон на b7 и контригра по диагонали.'] },
+    { id: 'slav', family: 'Против 1.d4 · чёрными', icon: '🛡️', title: 'Славянская защита', side: 'Чёрными', userWhite: false, fen: 'rnbqkbnr/pppppppp/8/8/3P4/8/PPP1PPPP/RNBQKBNR b KQkq - 0 1',
+      plan: 'Крепкая пешечная структура: c6 поддерживает d5, слон c8 выходит после размена на c4. Идеал для любителей твёрдой игры.',
+      key: '1…d5 2.c4 c6 3.Nf3 Nf6 4.Nc3 dxc4 5.a4 Bf5',
+      expect: ['d7d5','c7c6','g8f6','d5c4','c8f5'],
+      reply: ['c2c4','g1f3','b1c3','a2a4'],
+      tips: ['Сразу занимаем центр.', 'Поддерживаем d5 пешкой c6 — структура тверда.', 'Развиваем коня.', 'Размен вскрывает слона c8.', 'Слон выходит ДО e6 — иначе застрянет.'] },
+    { id: 'kid', family: 'Против 1.d4 · чёрными', icon: '🐉', title: 'Староиндийская защита', side: 'Чёрными', userWhite: false, fen: 'rnbqkbnr/pppppppp/8/8/3P4/8/PPP1PPPP/RNBQKBNR b KQkq - 0 1',
+      plan: 'Фианкетто слона g7, рокировка, удар e5 по центру. После d4-d5 конь уходит на e7 и начинается буря на королевском фланге ходом f5.',
+      key: '1…Nf6 2.c4 g6 3.Nc3 Bg7 4.e4 d6 5.Nf3 O-O 6.Be2 e5 7.O-O Nc6 8.d5 Ne7',
+      expect: ['g8f6','g7g6','f8g7','d7d6','e8g8','e7e5','b8c6','c6e7'],
+      reply: ['c2c4','b1c3','e2e4','g1f3','f1e2','e1g1','d4d5'],
+      tips: ['Гибкое начало — конь контролирует e4.', 'Готовим фианкетто.', 'Слон g7 смотрит на большой диагональ.', 'Поддерживаем будущий e5.', 'Король в безопасности.', 'Бьём по центру — теперь и f5 в планах.', 'Развитие с давлением на d4.', 'Конь уходит с c6, готовя f5 и Ng6.'] }
   ];
 
   function page(el) {
@@ -65,6 +77,28 @@ window.RepertoirePage = (function () {
       c.innerHTML = `<span class="rep-icon">${l.icon}</span><span><b>${l.title}</b><small>${l.side}</small><em>${l.key}</em></span><span>›</span>`;
       c.addEventListener('click', () => open(el, l)); grid.appendChild(c);
     });
+    renderPopular(el);
+  }
+
+  // Популярные дебюты (66 главных линий базы ECO) — просмотр ходов на доске
+  let popular = null;
+  function renderPopular(el) {
+    const card = document.createElement('div');
+    card.className = 'card';
+    card.style.marginTop = '12px';
+    card.innerHTML = '<h3>⭐ Популярные дебюты</h3><div class="muted" style="font-size:.8rem;margin-bottom:6px">66 главных линий — нажмите, чтобы пролистать ходы на доске</div><div id="pop-list"><span class="spinner"></span> Загружаем…</div>';
+    el.appendChild(card);
+    const listEl = card.querySelector('#pop-list');
+    const draw = (rows) => {
+      listEl.innerHTML = rows.map((r, i) => `<div class="op-row" data-i="${i}"><span class="op-eco">${r[0]}</span><span class="op-name">${r[2]}<small>${r[1]}</small></span><span class="op-len">${r[3].split(' ').length} п/х</span></div>`).join('');
+      listEl.querySelectorAll('[data-i]').forEach(row => row.addEventListener('click', () => {
+        const r = rows[+row.dataset.i];
+        OpeningsPage.view(r, '#/repertoire');
+        TG.tap();
+      }));
+    };
+    if (popular) { draw(popular); return; }
+    fetch('js/data/popular-openings.json').then(r => r.json()).then(j => { popular = j; draw(j); }).catch(() => { listEl.innerHTML = 'Не удалось загрузить список.'; });
   }
 
   function open(el, selected) {
@@ -90,7 +124,7 @@ window.RepertoirePage = (function () {
     else if (step === line.expect.length) done(); else render();
   }
 
-  function done() { board.setInteractive(null); Store.completeRepertoireLine(line.id); Sfx.success(); TG.success(); render(`<div class="msg ok">Линия освоена — вы дошли до миттельшпиля! Она вернётся на повторение по алгоритму SM‑2.</div>`); }
+  function done() { board.setInteractive(null); Store.completeRepertoireLine(line.id); if (window.Achievements) Achievements.evaluate(); Sfx.success(); TG.success(); render(`<div class="msg ok">Линия освоена — вы дошли до миттельшпиля! Она вернётся на повторение по алгоритму SM‑2.</div>`); }
   function stop() { if (timer) clearTimeout(timer); timer = null; board = null; engine = null; }
   function destroy() { stop(); line = null; }
   return { page, destroy, LINES };

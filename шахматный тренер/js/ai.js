@@ -83,6 +83,7 @@
   function pstIndexBlack(s) { return (s >> 3) * 8 + (s & 7); }
 
   const MATE = 100000;
+  const EVAL_CONFIG = { structure: true }; // A/B-флаг структурной оценки
   // Общая таблица транспозиций: сохраняет уже рассчитанные FEN между ходами бота.
   // Ограничение не даёт ей бесконтрольно расти на длинных сессиях.
   const TRANSPOSITIONS = new Map();
@@ -99,6 +100,8 @@
     3: { name: 'Клубный игрок', elo: '~1500', depth: 2, timeMs: 600, noise: 40 },
     4: { name: 'Сильный любитель', elo: '~1800', depth: 3, timeMs: 1500, noise: 0 },
     5: { name: 'Мастер', elo: '~2100', depth: 4, timeMs: 3000, noise: 0 },
+    6: { name: 'Эксперт', elo: '~2200', depth: 5, timeMs: 5000, noise: 0 },
+    7: { name: 'Кандидат в мастера', elo: '~2350', depth: 6, timeMs: 9000, noise: 0 },
   };
 
   class AI {
@@ -108,19 +111,31 @@
       this.nodes = 0;
       this.deadline = 0;
       this.aborted = false;
+      this.killers = [];   // ply -> тихие ходы, поднявшие альфу
+      this.history = {};   // from*64+to -> вес
+      this.useStructure = EVAL_CONFIG.structure !== false;
     }
 
     evaluate() {
       const b = this.e.board;
       let score = 0, phaseMaterial = 0;
-      // Первый проход: материал для определения фазы
+      const pawnFileW = [0,0,0,0,0,0,0,0], pawnFileB = [0,0,0,0,0,0,0,0];
+      const pawnRankW = [-8,-8,-8,-8,-8,-8,-8,-8], pawnRankB = [-8,-8,-8,-8,-8,-8,-8,-8]; // самый продвинутый
+      let kingW = 60, kingB = 60, bishopsW = 0, bishopsB = 0;
+      // Проход 1: материал/фаза + структура пешек + позиции королей
       for (let s = 0; s < 64; s++) {
         const p = b[s];
         if (!p) continue;
-        const t = T[p];
+        const t = T[p], f = s & 7, r = s >> 3;
         if (t >= 2 && t <= 5) phaseMaterial += VAL[t];
+        if (t === 1) {
+          if (p <= 6) { pawnFileW[f]++; if (r > pawnRankW[f]) pawnRankW[f] = r; }
+          else { pawnFileB[f]++; if (pawnRankB[f] < 0 || r < pawnRankB[f]) pawnRankB[f] = r; }
+        } else if (t === 6) { if (p <= 6) kingW = s; else kingB = s; }
+        else if (t === 3) { if (p <= 6) bishopsW++; else bishopsB++; }
       }
-      const endgame = phaseMaterial < 2600; // меньше ~2 лёгких+2 тяжёлых
+      const endgame = phaseMaterial < 2600;
+      // Проход 2: PST
       for (let s = 0; s < 64; s++) {
         const p = b[s];
         if (!p) continue;
@@ -131,19 +146,86 @@
         else v += PSTS[t][idx];
         score += white ? v : -v;
       }
+      if (this.useStructure) {
+        const struct = this.structureScore(pawnFileW, pawnFileB, pawnRankW, pawnRankB, kingW, kingB, bishopsW, bishopsB, endgame);
+        score += struct;
+      }
       return this.e.whiteToMove ? score : -score;
     }
 
-    orderMoves(moves, best) {
+    // Структурная часть (со стороны белых, в сантипешках)
+    structureScore(pfW, pfB, prW, prB, kW, kB, bw, bb, endgame) {
+      let sc = 0;
+      for (let f = 0; f < 8; f++) {
+        // сдвоенные
+        if (pfW[f] > 1) sc -= (pfW[f] - 1) * 12;
+        if (pfB[f] > 1) sc += (pfB[f] - 1) * 12;
+        // изолированные (нет пешек на соседних файлах)
+        const wIso = pfW[f] && !(f > 0 && pfW[f-1]) && !(f < 7 && pfW[f+1]);
+        const bIso = pfB[f] && !(f > 0 && pfB[f-1]) && !(f < 7 && pfB[f+1]);
+        if (wIso) sc -= 14 * Math.min(2, pfW[f]);
+        if (bIso) sc += 14 * Math.min(2, pfB[f]);
+        // проходные (нет вражеских пешек на своём и соседних файлах впереди)
+        if (pfW[f] && prW[f] >= 0 && !passedBlocked(false, f, prW[f])) {
+          const rank = prW[f]; sc += 18 + rank * rank * 2;
+        }
+        if (pfB[f] && prB[f] >= 0 && prB[f] <= 7 && !passedBlocked(true, f, prB[f])) {
+          const rank = 7 - prB[f]; sc -= 18 + rank * rank * 2;
+        }
+        function passedBlocked(black, file, rank) {
+          for (let ff = Math.max(0, file - 1); ff <= Math.min(7, file + 1); ff++) {
+            if (black) { if (pfW[ff]) { const r = prW[ff]; if (r >= 0 && r < rank) return true; } }
+            else { if (pfB[ff]) { const r = prB[ff]; if (r >= 0 && r > rank) return true; } }
+          }
+          return false;
+        }
+      }
+      // пара слонов
+      if (bw >= 2) sc += 30;
+      if (bb >= 2) sc -= 30;
+      // щит короля (дебют/миттельшпиль)
+      if (!endgame) {
+        for (let k of [ [kW, +1], [kB, -1] ]) {
+          const s = k[0], sign = k[1];
+          if (s > 63) continue;
+          const f = s & 7;
+          let shield = 0;
+          for (let ff = Math.max(0, f - 1); ff <= Math.min(7, f + 1); ff++) {
+            if (sign > 0 ? pfW[ff] : pfB[ff]) shield++;
+          }
+          sc += sign * (shield === 3 ? 18 : shield === 2 ? 4 : shield <= 1 ? -16 : -6);
+        }
+      }
+      return sc;
+    }
+
+    orderMoves(moves, best, ply) {
+      const k = ply != null ? (this.killers[ply] || []) : [];
       for (const m of moves) {
         let sc = 0;
         if (best && m === best) sc = 1e9;
         else if (m.captured) sc = 100000 + VAL[T[m.captured]] * 10 - VAL[T[m.piece]];
         else if (m.promo) sc = 90000 + VAL[T[m.promo]];
+        else if (ply != null && k[0] && m.from === k[0].from && m.to === k[0].to) sc = 80000;
+        else if (ply != null && k[1] && m.from === k[1].from && m.to === k[1].to) sc = 79000;
+        else if (ply != null) sc = this.history[m.from * 64 + m.to] || 0;
         m._score = sc;
       }
       moves.sort((a, b2) => b2._score - a._score);
       return moves;
+    }
+
+    // есть ли тяжёлый материал (null-move нельзя в цугцванге из одних пешек)
+    hasBigMaterial() {
+      const b = this.e.board;
+      const want = this.e.whiteToMove ? 7 : 1; // коды чужих пешек не нужны — ищем СВОИ фигуры ≥ коня
+      const own = this.e.whiteToMove ? [2, 3, 4, 5] : [8, 9, 10, 11];
+      let found = 0;
+      for (let sq = 0; sq < 64; sq++) {
+        const p = b[sq];
+        if (p && own.indexOf(p) >= 0) { found++; if (found >= 2) return true; }
+      }
+      return false;
     }
 
     quiescence(alpha, beta, ply) {
@@ -187,7 +269,7 @@
       return alpha;
     }
 
-    negamax(depth, alpha, beta, ply) {
+    negamax(depth, alpha, beta, ply, isNullParent) {
       this.nodes++;
       if ((this.nodes & 1023) === 0 && Date.now() > this.deadline) { this.aborted = true; return alpha; }
       if (ply > 60) return this.evaluate(); // защита от бесконечных продлений шаха
@@ -202,9 +284,18 @@
         if (cached.flag === 'upper' && cached.score <= alpha) return cached.score;
       }
       const startAlpha = alpha;
+      // Null-move pruning: «соперник ходит дважды» — если и тогда мы впереди, ветка лишняя
+      if (depth >= 3 && !inCheck && !isNullParent && this.hasBigMaterial()) {
+        const R = 2 + (depth >= 6 ? 1 : 0);
+        e.makeNullMove();
+        const ns = -this.negamax(depth - 1 - R, -beta, -beta + 1, ply + 1, true);
+        e.undoMove();
+        if (this.aborted) return alpha;
+        if (ns >= beta) { remember(key, { depth, score: beta, flag: 'lower' }); return beta; }
+      }
       const moves = e.generateMoves();
       let anyLegal = false;
-      this.orderMoves(moves, this._pv ? this._pv[ply] : null);
+      this.orderMoves(moves, this._pv ? this._pv[ply] : null, ply);
       for (const m of moves) {
         if (!e.makeMove(m)) continue;
         anyLegal = true;
@@ -213,7 +304,15 @@
         else score = -this.negamax(depth - 1, -beta, -alpha, ply + 1);
         e.undoMove();
         if (this.aborted) return alpha;
-        if (score >= beta) { remember(key, { depth, score, flag: 'lower' }); return beta; }
+        if (score >= beta) {
+          if (!m.captured && !m.promo) {
+            const k = this.killers[ply] || (this.killers[ply] = []);
+            if (!k.length || k[0].from !== m.from || k[0].to !== m.to) { k[1] = k[0]; k[0] = m; }
+            this.history[m.from * 64 + m.to] = (this.history[m.from * 64 + m.to] || 0) + depth * depth;
+          }
+          remember(key, { depth, score, flag: 'lower' });
+          return beta;
+        }
         if (score > alpha) { alpha = score; if (!this._pv) this._pv = {}; this._pv[ply] = m; }
       }
       if (!anyLegal) return inCheck ? -MATE + ply : 0;
@@ -265,9 +364,13 @@
     }
   }
 
-  // Точка входа: выбрать ход для позиции, возвращает UCI-строку
-  function selectMove(engine, levelId) {
-    const level = LEVELS[levelId] || LEVELS[3];
+  // Точка входа: выбрать ход для позиции, возвращает UCI-строку.
+  // noiseExtra — добавка к шуму уровня: так боты получают точный заданный Эло.
+  function selectMove(engine, levelId, noiseExtra) {
+    const base = LEVELS[levelId] || LEVELS[3];
+    const level = (noiseExtra === undefined || noiseExtra === null)
+      ? base
+      : Object.assign({}, base, { noise: base.noise + noiseExtra });
     const fen = engine.fen();
     const clone = new Engine(fen);
     const ai = new AI(clone);
@@ -278,9 +381,9 @@
 
   let worker = null, requestId = 0;
   const pending = new Map();
-  function selectMoveAsync(engine, levelId) {
+  function selectMoveAsync(engine, levelId, noiseExtra) {
     // Fallback оставляет приложение рабочим в старых WebView без Worker.
-    if (typeof Worker === 'undefined') return Promise.resolve(selectMove(engine, levelId));
+    if (typeof Worker === 'undefined') return Promise.resolve(selectMove(engine, levelId, noiseExtra));
     try {
       if (!worker) {
         worker = new Worker('js/ai-worker.js');
@@ -295,9 +398,32 @@
       return new Promise(resolve => {
         const id = ++requestId;
         pending.set(id, resolve);
-        worker.postMessage({ id, fen: engine.fen(), level: levelId });
+        worker.postMessage({ id, fen: engine.fen(), level: levelId, noise: noiseExtra });
       });
-    } catch (e) { return Promise.resolve(selectMove(engine, levelId)); }
+    } catch (e) { return Promise.resolve(selectMove(engine, levelId, noiseExtra)); }
+  }
+
+  // Оценка позиции без блокировки UI: тот же воркер
+  function evalAsync(fenOrEngine, depth = 2, timeMs = 400) {
+    const fen = typeof fenOrEngine === 'string' ? fenOrEngine : fenOrEngine.fen();
+    if (typeof Worker === 'undefined') return Promise.resolve(quickEval(new Engine(fen), depth, timeMs));
+    try {
+      if (!worker) {
+        worker = new Worker('js/ai-worker.js');
+        worker.onmessage = event => {
+          const { id, uci, error } = event.data || {}, resolve = pending.get(id);
+          if (!resolve) return;
+          pending.delete(id);
+          resolve(error ? null : uci);
+        };
+        worker.onerror = () => { pending.forEach(resolve => resolve(null)); pending.clear(); worker = null; };
+      }
+      return new Promise(resolve => {
+        const id = ++requestId;
+        pending.set(id, resolve);
+        worker.postMessage({ id, fen, eval: { depth, timeMs } });
+      });
+    } catch (e) { return Promise.resolve(quickEval(new Engine(fen), depth, timeMs)); }
   }
 
   // Быстрая оценка позиции (в пешках, со стороны белых)
@@ -306,7 +432,9 @@
     const ai = new AI(clone);
     ai.deadline = Date.now() + timeMs;
     ai.nodes = 0; ai.aborted = false;
-    let score = 0;
+    // Статическая материальная оценка как безопасный минимум:
+    // если поиск прервётся по времени, значение останется осмысленным, а не 0.
+    let score = ai.evaluate();
     const legal = clone.legalMoves();
     if (!legal.length) return clone.inCheck() ? -9999 : 0;
     for (let d = 1; d <= depth; d++) {
@@ -324,7 +452,7 @@
     return clone.whiteToMove ? score : -score;
   }
 
-  const API = { selectMove, selectMoveAsync, quickEval, LEVELS, AI, transpositionSize: () => TRANSPOSITIONS.size };
+  const API = { selectMove, selectMoveAsync, evalAsync, quickEval, LEVELS, AI, evalConfig: EVAL_CONFIG, transpositionSize: () => TRANSPOSITIONS.size };
   if (typeof module !== 'undefined' && module.exports) module.exports = API;
   else global.ChessAI = API;
 })(typeof window !== 'undefined' ? window : globalThis);

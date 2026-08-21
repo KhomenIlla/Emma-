@@ -4,3 +4,7 @@
 [build]
   publish = "."
   functions = "netlify/functions"
+
+# Ежечасный запуск напоминаний (UTC), шлёт в локальный час подписчика
+[functions."reminder-cron"]
+schedule = "0 * * * *"
